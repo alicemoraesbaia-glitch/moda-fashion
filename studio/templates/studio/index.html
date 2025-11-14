@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fashion Studio - Guarda-Roupa com Django</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* * Importa a fonte Inter (usada pelo Tailwind por padrão)
+         * É melhor importar no CSS/style do que depender do sistema do usuário.
+         */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* Um cinza um pouco mais claro (slate-50) */
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* * Classe para o 'Toast' (notificação) 
+         * Define a animação de entrada e saída.
+         */
+        @keyframes fadeInOut {
+            0%, 100% { opacity: 0; transform: translateY(20px); }
+            10%, 90% { opacity: 1; transform: translateY(0); }
+        }
+        .toast-notification {
+            animation: fadeInOut 3s ease-in-out forwards;
+        }
+
+        /* Estilos personalizados do cartão (como antes, mas com @apply) */
+        .item-card {
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+            @apply shadow-lg hover:shadow-xl;
+        }
+        .item-card:hover {
+            transform: translateY(-4px);
+        }
+
+        /* Botão de remoção (como antes) */
+        .remove-btn {
+            transition: all 0.1s ease;
+            @apply text-red-500 hover:text-white hover:bg-red-500 p-1 rounded-full;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <header class="bg-white shadow-md sticky top-0 z-20 border-b border-gray-200">
+        <div class="max-w-7xl mx-auto p-4 flex justify-between items-center">
+            <h1 class="text-3xl font-extrabold text-teal-600 tracking-wider">
+                Fashion<span class="text-gray-900">Studio</span>
+            </h1>
+            <div id="wardrobe-summary" class="flex items-center space-x-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                </svg>
+                <span id="wardrobe-count" class="text-lg font-semibold text-gray-800">0</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto p-4 md:flex md:space-x-8 flex-grow w-full">
+
+        <aside class="md:w-1/4 mb-6 md:mb-0 md:sticky md:top-24 h-max">
+            
+            <div class="bg-white p-4 rounded-xl shadow-lg mb-6">
+                <h2 class="text-xl font-bold text-gray-700 mb-4 border-b pb-2">Filtrar por Categoria</h2>
+                <div id="filter-container" class="space-y-2">
+                    </div>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-lg">
+                <h2 class="text-xl font-bold text-gray-700 mb-4 flex items-center justify-between border-b pb-2">
+                    Guarda-Roupa (<span id="wardrobe-list-count">0</span>)
+                </h2>
+                <ul id="wardrobe-list" class="space-y-3 max-h-96 overflow-y-auto pr-2">
+                    <li class="text-gray-500 italic" id="empty-wardrobe-msg">Seu guarda-roupa está vazio.</li>
+                    </ul>
+            </div>
+        </aside>
+
+        <section class="md:w-3/4">
+            <h2 id="gallery-title" class="text-2xl font-bold text-gray-800 mb-4">Todos os Itens (Carregados do Django)</h2>
+            <div id="gallery-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-gray-800 text-gray-400 mt-16 p-8 w-full">
+        <div class="max-w-7xl mx-auto text-center">
+            <p class="font-semibold text-white text-lg mb-2">FashionStudio</p>
+            <p class="text-sm">&copy; 2025. Todos os direitos reservados.</p>
+            <p class="text-xs mt-4">Simulação de frontend para aplicação Django.</p>
+        </div>
+    </footer>
+
+    <div id="toast-notification" 
+         role="status" 
+         aria-live="polite"
+         class="fixed top-5 right-5 z-50 p-4 rounded-md shadow-lg text-white max-w-xs w-full transition-all duration-300 hidden
+                bg-gray-900 ">
+        <p id="toast-text"></p>
+    </div>
+
+
+    <script>
+        // Dados injetados pelo Django
+        const initialItemsJson = '{{ initial_items_json|escapejs }}'; 
+        let fashionItems = [];
+        
+        try {
+            const parsedItems = JSON.parse(initialItemsJson);
+            if (Array.isArray(parsedItems) && parsedItems.length > 0) {
+                // Mapeia os dados do Django para o formato do frontend (garante consistência)
+                fashionItems = parsedItems.map(item => ({
+                    id: `item_${item.id}`, // Padroniza o ID como string 'item_X'
+                    name: item.name,
+                    category: item.category,
+                    price: parseFloat(item.price),
+                    imageUrl: item.image_url,
+                    style: item.style,
+                    description: item.description
+                }));
+            } else {
+                throw new Error("Django não retornou itens ou a lista está vazia.");
+            }
+        } catch (e) {
+            console.error("Erro ao parsear dados JSON do Django, usando mock data:", e);
+            fashionItems = [
+                { id: 'item_mock_1', name: 'Vestido Placeholder', category: 'Vestidos', price: 100.00, imageUrl: 'https://placehold.co/400x500/0f766e/ffffff?text=Adicione+no+Admin', style: 'Mock', description: 'Item de placeholder.' },
+                { id: 'item_mock_2', name: 'Calça Placeholder', category: 'Calças', price: 50.00, imageUrl: 'https://placehold.co/400x500/2563eb/ffffff?text=Adicione+no+Admin', style: 'Mock', description: 'Item de placeholder.' },
+                { id: 'item_mock_3', name: 'Blusa Mock', category: 'Blusas', price: 70.00, imageUrl: 'https://placehold.co/400x500/d946ef/ffffff?text=Adicione+no+Admin', style: 'Mock', description: 'Item de placeholder.' },
+            ];
+        }
+
+        // 1. Variáveis Globais e Estado
+        let currentFilter = 'Todos';
+        let wardrobe = []; // O guarda-roupa
+        let toastTimeout; // Variável para controlar o timer do toast
+
+        // 2. Elementos do DOM (Cache de seletores)
+        const galleryGrid = document.getElementById('gallery-grid');
+        const filterContainer = document.getElementById('filter-container');
+        const wardrobeList = document.getElementById('wardrobe-list');
+        const wardrobeCount = document.getElementById('wardrobe-count');
+        const wardrobeListCount = document.getElementById('wardrobe-list-count');
+        const emptyWardrobeMsg = document.getElementById('empty-wardrobe-msg');
+        const galleryTitle = document.getElementById('gallery-title');
+        const toast = document.getElementById('toast-notification');
+        const toastText = document.getElementById('toast-text');
+
+        
+        // 3. Funções de Renderização (UI)
+
+        /**
+         * 🌟 NOVA FUNÇÃO: Mostra uma notificação "toast" não-invasiva.
+         * @param {string} message - A mensagem a ser exibida.
+         * @param {string} type - 'success' (verde) ou 'error' (vermelho).
+         */
+        function showToast(message, type = 'success') {
+            // Limpa o timeout anterior se houver um
+            if (toastTimeout) {
+                clearTimeout(toastTimeout);
+            }
+
+            toastText.textContent = message;
+
+            // Remove classes de cor antigas e adiciona a nova
+            toast.classList.remove('bg-teal-600', 'bg-red-600', 'bg-gray-900', 'hidden', 'toast-notification');
+            
+            if (type === 'success') {
+                toast.classList.add('bg-teal-600');
+            } else if (type === 'error') {
+                toast.classList.add('bg-red-600');
+            } else {
+                toast.classList.add('bg-gray-900'); // Cor neutra
+            }
+
+            // Mostra o toast com animação
+            // Usamos requestAnimationFrame para garantir que o browser aplique a animação
+            requestAnimationFrame(() => {
+                toast.classList.remove('hidden');
+                toast.classList.add('toast-notification');
+            });
+
+            // Esconde o toast após 3 segundos
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+
+        /**
+         * Renderiza a galeria de itens com base no filtro atual.
+         */
+        function renderGallery() {
+            galleryGrid.innerHTML = ''; 
+
+            const filteredItems = currentFilter === 'Todos'
+                ? fashionItems
+                : fashionItems.filter(item => item.category === currentFilter);
+
+            galleryTitle.textContent = filteredItems.length > 0
+                ? `Itens: ${currentFilter} (${filteredItems.length})`
+                : `Nenhum Item Encontrado em ${currentFilter}`;
+
+            filteredItems.forEach(item => {
+                const isAdded = wardrobe.some(wItem => wItem.id === item.id);
+                
+                const card = document.createElement('div');
+                card.className = 'item-card bg-white rounded-xl overflow-hidden flex flex-col justify-between';
+                
+                // O botão agora usa 'data-action' e 'data-id' para o Event Delegation
+                // Não há mais 'onclick=""'
+                card.innerHTML = `
+                    <div class="relative">
+                        <img src="${item.imageUrl}" 
+                             onerror="this.onerror=null;this.src='https://placehold.co/400x500/cccccc/333333?text=Sem+Imagem';" 
+                             alt="${item.name}" 
+                             class="w-full h-64 object-cover"> </div>
+                    <div class="p-3 flex flex-col flex-grow">
+                        <h3 class="text-base font-semibold text-gray-900 truncate">${item.name}</h3>
+                        <p class="text-sm text-gray-500 mb-2">${item.category} (${item.style})</p>
+                        <p class="text-lg font-extrabold text-teal-700 mt-auto">R$ ${item.price.toFixed(2).replace('.', ',')}</p>
+                    </div>
+                    <button type="button" 
+                            data-action="toggle-wardrobe"
+                            data-id="${item.id}"
+                            class="w-full p-2 text-sm font-bold transition duration-200 rounded-b-xl
+                            ${isAdded ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-teal-500 text-white hover:bg-teal-600'}">
+                        ${isAdded ? 'Remover' : 'Adicionar ao Guarda-Roupa'}
+                    </button>
+                `;
+                galleryGrid.appendChild(card);
+            });
+        }
+
+        /**
+         * Renderiza a lista do guarda-roupa na sidebar.
+         */
+        function renderWardrobe() {
+            wardrobeList.innerHTML = ''; 
+
+            if (wardrobe.length === 0) {
+                emptyWardrobeMsg.classList.remove('hidden');
+                wardrobeList.appendChild(emptyWardrobeMsg);
+            } else {
+                emptyWardrobeMsg.classList.add('hidden');
+                
+                wardrobe.forEach(item => {
+                    const listItem = document.createElement('li');
+                    listItem.className = 'flex justify-between items-center text-gray-800 bg-gray-50 p-2 rounded-lg shadow-sm';
+                    
+                    // O botão de remoção também usa 'data-action' e 'data-id'
+                    // Adicionado 'aria-label' para acessibilidade
+                    listItem.innerHTML = `
+                        <span class="text-sm font-medium truncate pr-2">${item.name}</span>
+                        <button type="button"
+                                data-action="remove-from-list"
+                                data-id="${item.id}"
+                                aria-label="Remover ${item.name} do guarda-roupa"
+                                class="remove-btn flex-shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="pointer-events: none;">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    `;
+                    wardrobeList.appendChild(listItem);
+                });
+            }
+
+            // Atualiza os contadores
+            const count = wardrobe.length;
+            wardrobeCount.textContent = count;
+            wardrobeListCount.textContent = count;
+        }
+
+        /**
+         * Renderiza os botões de filtro.
+         */
+        function renderFilters() {
+            const categories = ['Todos', ...new Set(fashionItems.map(item => item.category).filter(Boolean))];
+            filterContainer.innerHTML = ''; 
+
+            categories.forEach(category => {
+                const button = document.createElement('button');
+                const isActive = category === currentFilter;
+                
+                button.className = `w-full text-left p-2 rounded-lg font-medium transition duration-150 ease-in-out 
+                                    ${isActive ? 'bg-teal-600 text-white shadow-md' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`;
+                button.textContent = category;
+                // O botão de filtro usa 'data-action' e 'data-category'
+                button.setAttribute('type', 'button');
+                button.setAttribute('data-action', 'set-filter');
+                button.setAttribute('data-category', category);
+                
+                filterContainer.appendChild(button);
+            });
+        }
+
+
+        // 4. Funções de Lógica de Estado (Handlers)
+
+        /**
+         * Define o filtro atual e renderiza novamente a galeria e os filtros.
+         * @param {string} category - A categoria para filtrar.
+         */
+        function setFilter(category) {
+            currentFilter = category;
+            renderGallery();
+            renderFilters(); // Re-renderiza para destacar o botão ativo
+        }
+
+        /**
+         * Adiciona ou remove um item do guarda-roupa.
+         * @param {string} itemId - O ID do item a ser manipulado.
+         */
+        function toggleWardrobeItem(itemId) {
+            const item = fashionItems.find(i => i.id === itemId);
+            if (!item) return;
+
+            const isAdded = wardrobe.some(wItem => wItem.id === itemId);
+
+            if (isAdded) {
+                wardrobe = wardrobe.filter(wItem => wItem.id !== itemId);
+                showToast(`"${item.name}" removido.`, 'error');
+            } else {
+                wardrobe.push({ ...item }); // Adiciona uma cópia do item
+                showToast(`"${item.name}" adicionado!`, 'success');
+            }
+
+            // Salva e atualiza a UI
+            saveWardrobeToLocalStorage();
+            renderGallery();
+            renderWardrobe();
+        }
+
+        // 5. Persistência de Dados (Local Storage)
+
+        function saveWardrobeToLocalStorage() {
+            try {
+                localStorage.setItem('fashionAppWardrobeDjango', JSON.stringify(wardrobe));
+            } catch (error) {
+                console.error('Erro ao salvar no Local Storage:', error);
+                showToast('Não foi possível salvar seu guarda-roupa.', 'error');
+            }
+        }
+
+        function loadWardrobeFromLocalStorage() {
+            try {
+                const storedWardrobe = localStorage.getItem('fashionAppWardrobeDjango');
+                if (storedWardrobe) {
+                    wardrobe = JSON.parse(storedWardrobe);
+                }
+            } catch (error) {
+                console.error('Erro ao carregar do Local Storage:', error);
+                wardrobe = []; // Reseta em caso de erro de parsing
+            }
+        }
+
+        // 6. Inicialização e Event Listeners (Event Delegation)
+
+        /**
+         * 🌟 NOVO: Configura todos os event listeners da aplicação usando delegação.
+         */
+        function initializeEventListeners() {
+            
+            // Listener para a Galeria de Itens
+            galleryGrid.addEventListener('click', (event) => {
+                // Encontra o botão mais próximo que foi clicado
+                const button = event.target.closest('[data-action="toggle-wardrobe"]');
+                
+                if (button) {
+                    const itemId = button.dataset.id; // Pega o 'data-id'
+                    toggleWardrobeItem(itemId);
+                }
+            });
+
+            // Listener para a Lista do Guarda-Roupa
+            wardrobeList.addEventListener('click', (event) => {
+                const button = event.target.closest('[data-action="remove-from-list"]');
+                
+                if (button) {
+                    const itemId = button.dataset.id;
+                    toggleWardrobeItem(itemId); // A mesma função de toggle funciona aqui
+                }
+            });
+
+            // Listener para os Filtros
+            filterContainer.addEventListener('click', (event) => {
+                const button = event.target.closest('[data-action="set-filter"]');
+                
+                if (button) {
+                    const category = button.dataset.category;
+                    setFilter(category);
+                }
+            });
+        }
+
+        /**
+         * Função principal de inicialização.
+         */
+        function init() {
+            loadWardrobeFromLocalStorage();
+            initializeEventListeners(); // Configura os listeners
+            renderFilters();
+            renderGallery();
+            renderWardrobe();
+        }
+
+        // 7. Inicia o aplicativo quando o DOM estiver pronto
+        // Usar DOMContentLoaded é um pouco mais rápido que 'window.onload'
+        document.addEventListener('DOMContentLoaded', init);
+
+    </script>
+</body>
+</html>
